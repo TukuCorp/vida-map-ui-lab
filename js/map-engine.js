@@ -64,6 +64,10 @@
       this.legendEl.className = "map-legend hidden";
       this.stage.appendChild(this.legendEl);
 
+      this.zoomHudEl = document.createElement("div");
+      this.zoomHudEl.className = "zoom-hud";
+      this.stage.appendChild(this.zoomHudEl);
+
       // Camera state: center lon/lat & zoom (1 = full VN)
       this.cam = { lon: 106.0, lat: 16.0, zoom: 1.0 };
       this.cfg = {};
@@ -135,12 +139,14 @@
     fitVietnam() {
       this.cam = { lon: 106.0, lat: 16.0, zoom: 1.0 };
       this.bloomStackKey = null;
+      this._renderZoomHud();
       this.render();
       if (this.cb.onViewportChange) this.cb.onViewportChange(this.getBBox());
     }
 
     flyTo(lat, lon, zoom = 3.2) {
       this.cam = { lat, lon, zoom: Math.max(1, Math.min(14, zoom)) };
+      this._renderZoomHud();
       this.render();
       if (this.cb.onViewportChange) this.cb.onViewportChange(this.getBBox());
     }
@@ -159,8 +165,40 @@
       }
       this._renderControls();
       this._renderLegend();
+      this._renderZoomHud();
       this._syncSwipeHandle();
       this.render();
+    }
+
+    _getZoomBand() {
+      if (this.cam.zoom >= 4.5) return { id: "sub", label: `Band 3: Sub-Province Detail (${this.cam.zoom.toFixed(1)}×)` };
+      if (this.cam.zoom >= 2.2) return { id: "reg", label: `Band 2: Regional Corridor (${this.cam.zoom.toFixed(1)}×)` };
+      return { id: "cty", label: `Band 1: Country (${this.cam.zoom.toFixed(1)}×)` };
+    }
+
+    _renderZoomHud() {
+      if (!this.zoomHudEl) return;
+      const b = this._getZoomBand();
+      const presets = [
+        { lbl: "VN", lat: 16.0, lon: 106.0, z: 1.0 },
+        { lbl: "🔍 North Hub", lat: 21.02, lon: 106.25, z: 5.2 },
+        { lbl: "🔍 South Hub", lat: 10.95, lon: 106.78, z: 5.4 },
+        { lbl: "🔍 Central", lat: 15.95, lon: 108.25, z: 4.8 },
+      ];
+      this.zoomHudEl.innerHTML = `
+        <div class="zoom-band-pill ${b.id === "sub" ? "band-sub" : ""}">${b.label}</div>
+        <div class="zoom-jumps">
+          ${presets.map((p, i) => `<button class="zoom-jump-btn" data-zj="${i}">${p.lbl}</button>`).join("")}
+        </div>
+      `;
+      this.zoomHudEl.querySelectorAll("[data-zj]").forEach((btn) => {
+        btn.onclick = (e) => {
+          e.stopPropagation();
+          const pr = presets[Number(btn.dataset.zj)];
+          if (pr.z <= 1.05) this.fitVietnam();
+          else this.flyTo(pr.lat, pr.lon, pr.z);
+        };
+      });
     }
 
     _renderControls() {
@@ -187,6 +225,7 @@
             b.classList.toggle("active", this.drawMode);
             return;
           }
+          this._renderZoomHud();
           this.render();
           if (this.cb.onViewportChange) this.cb.onViewportChange(this.getBBox());
         };
@@ -262,8 +301,9 @@
     _startAnimLoop() {
       const tick = () => {
         if (this.destroyed) return;
-        if (this.cfg.corridors) {
-          this.animPhase = (this.animPhase + 0.012) % 1;
+        const anim = this.cfg.animation || (this.cfg.corridors ? "flows" : "off");
+        if (anim !== "off") {
+          this.animPhase = (this.animPhase + 0.014) % 1;
           this.render();
         }
         this._raf = requestAnimationFrame(tick);
@@ -349,6 +389,7 @@
         e.preventDefault();
         const factor = e.deltaY < 0 ? 1.18 : 0.85;
         this.cam.zoom = Math.max(0.85, Math.min(14, this.cam.zoom * factor));
+        this._renderZoomHud();
         this.render();
         if (this._wheelTimer) clearTimeout(this._wheelTimer);
         this._wheelTimer = setTimeout(() => {
@@ -519,6 +560,7 @@
         }
         ctx.save();
         if (dimOther) ctx.globalAlpha = 0.35;
+        else if (this._getZoomBand().id === "sub" && this.cfg.choropleth) ctx.globalAlpha = 0.22;
         ctx.beginPath();
         const polys = feat.geometry.type === "Polygon" ? [feat.geometry.coordinates] : feat.geometry.coordinates;
         for (const poly of polys) {
@@ -539,23 +581,37 @@
         ctx.restore();
       }
 
-      // 2. Hexbin aggregation layer (Felt / Uber H3 style)
-      if (this.cfg.encoding === "hexes") {
+      // 1b. Sub-province reference grid (0.2 deg ~ 22 km) & province labels when zoomed in
+      const band = this._getZoomBand().id;
+      if (band !== "cty") {
+        this._drawSubProvinceContext(dark, band);
+      }
+
+      // 2. Hexbin aggregation layer (Country zoom, or always if hexes selected at country band)
+      if (this.cfg.encoding === "hexes" && band === "cty") {
         this._drawHexes(parks, dark, isSwipeRight);
       }
 
-      // 3. Corridor flow arcs & gateways (Electricity Maps / Flexport Atlas)
-      if (this.cfg.corridors) {
-        this._drawCorridors(parks, dark);
+      // 3. Corridor flow arcs & gateways (when corridors enabled OR animation === "flows")
+      const anim = this.cfg.animation || (this.cfg.corridors ? "flows" : "off");
+      if (this.cfg.corridors || anim === "flows") {
+        this._drawCorridors(parks, dark, anim === "flows");
       }
 
-      // 4. Spatial encoding: Bubbles, Two-Tier Pills, or Sunflower Bloom Stacks
-      if (this.cfg.encoding === "bubbles") {
+      // 4. Spatial encoding by Zoom Band
+      if (band === "sub" || (band === "reg" && this.cfg.autoSubProvince !== false)) {
+        this._drawSubProvinceParks(parks, dark, band, anim);
+      } else if (this.cfg.encoding === "bubbles") {
         this._drawProvinceBubbles(parks, dark);
       } else if (this.cfg.encoding === "pills") {
         this._drawTwoTierPills(parks, dark);
-      } else if (this.cfg.encoding === "bloom" || (this.cfg.encoding === "hexes" && this.cam.zoom >= 2.2)) {
+      } else if (this.cfg.encoding === "bloom") {
         this._drawStacksAndBloom(parks, dark);
+      }
+
+      // 4b. Purposeful pulse animations at Country zoom (pipeline / brands / power)
+      if (band === "cty" && (anim === "pipeline" || anim === "brands" || anim === "power")) {
+        this._drawCountryPulseOverlay(parks, dark, anim);
       }
 
       // 5. Draw-radius circle overlay
@@ -835,90 +891,6 @@
       }
     }
 
-    _drawCorridors(parks, dark) {
-      const ctx = this.ctx;
-      const gwMap = Object.fromEntries(this.bundle.gateways.map((g) => [g.id, g]));
-      const provCenters = {};
-      for (const f of this.geo.features) {
-        if (f.properties.lab) provCenters[f.properties.name] = f.properties.lab;
-      }
-
-      // Aggregate province -> gateway flows
-      const flows = {};
-      for (const p of parks) {
-        const key = `${p.prov34}|${p.gw}`;
-        const f = (flows[key] ||= { prov: p.prov34, gw: p.gw, count: 0, ha: 0 });
-        f.count++;
-        f.ha += p.ha || 0;
-      }
-      const topFlows = Object.values(flows)
-        .sort((a, b) => b.count - a.count)
-        .filter((f, idx) => idx < 16 || f.prov === this.selectedProv || f.gw === this.selectedGw);
-
-      for (const fl of topFlows) {
-        const lab = provCenters[fl.prov];
-        const gw = gwMap[fl.gw];
-        if (!lab || !gw) continue;
-        const [x1, y1] = this.project(lab[0], lab[1]);
-        const [x2, y2] = this.project(gw.lon, gw.lat);
-        const mx = (x1 + x2) / 2 + (y1 - y2) * 0.16;
-        const my = (y1 + y2) / 2 + (x2 - x1) * 0.16;
-
-        const focus =
-          (!this.selectedProv && !this.selectedGw) ||
-          this.selectedProv === fl.prov ||
-          this.selectedGw === fl.gw;
-
-        ctx.save();
-        ctx.globalAlpha = focus ? 0.85 : 0.14;
-        ctx.beginPath();
-        ctx.moveTo(x1, y1);
-        ctx.quadraticCurveTo(mx, my, x2, y2);
-        ctx.strokeStyle = focus ? (dark ? "#38bdf8" : "#0284c7") : "#64748b";
-        ctx.lineWidth = Math.max(1.2, Math.min(5, 0.8 + Math.sqrt(fl.count) * 0.55));
-        ctx.setLineDash([7, 5]);
-        ctx.lineDashOffset = -this.animPhase * 48;
-        ctx.stroke();
-        ctx.restore();
-      }
-
-      // Draw gateway hubs + catchment halos
-      for (const gw of this.bundle.gateways) {
-        const [gx, gy] = this.project(gw.lon, gw.lat);
-        const isSel = this.selectedGw === gw.id;
-        const r = Math.max(6, Math.min(13, 5 + Math.sqrt(gw.parks) * 0.55));
-
-        if (this.cfg.showHalos) {
-          ctx.beginPath();
-          ctx.arc(gx, gy, r + 9, 0, Math.PI * 2);
-          ctx.fillStyle = isSel ? "rgba(245,158,11,0.28)" : "rgba(56,189,248,0.16)";
-          ctx.fill();
-        }
-        ctx.beginPath();
-        ctx.arc(gx, gy, r, 0, Math.PI * 2);
-        ctx.fillStyle = isSel ? "#f59e0b" : gw.type === "seaport" ? "#0284c7" : "#a855f7";
-        ctx.fill();
-        ctx.strokeStyle = "#ffffff";
-        ctx.lineWidth = 1.8;
-        ctx.stroke();
-
-        ctx.fillStyle = dark ? "#f8fafc" : "#0f172a";
-        ctx.font = "700 10px 'JetBrains Mono', monospace";
-        ctx.textAlign = "left";
-        ctx.textBaseline = "middle";
-        ctx.fillText(gw.id, gx + r + 5, gy);
-
-        this.hitTargets.push({
-          type: "gateway",
-          id: gw.id,
-          gateway: gw,
-          x: gx,
-          y: gy,
-          r: r + 3,
-          tooltip: `<strong>${gw.name}</strong> (${gw.type})<br>${gw.parks} parks in catchment · ${Math.round(gw.ha).toLocaleString()} ha`,
-        });
-      }
-    }
   }
 
   global.VidaMapEngine = VidaMapEngine;

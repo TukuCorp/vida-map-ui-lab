@@ -55,60 +55,121 @@
     });
   }
 
-  /* ── 1. CoStar (CRE Site Selection) ── */
-  function renderCoStar(app) {
-    const ws = app.workspace;
-    ws.classList.remove("dark-mode");
-    const filtered = app.getFilteredParks();
+  const QUICK_CATS = [
+    { id: "all", label: "All Parks (811)" },
+    { id: "branded", label: "Branded Supply Chain" },
+    { id: "pr", label: "Park-Retailed Power" },
+    { id: "mega", label: "Mega Parks (>400 ha)" },
+    { id: "highocc", label: "High Occupancy (>80%)" },
+    { id: "active", label: "Active / Prospect" },
+    { id: "exact", label: "Exact GPS Only (8)" },
+  ];
+
+  const ANIM_OPTS = [
+    { id: "off", label: "Anim: Off" },
+    { id: "flows", label: "Anim: Gateway Flows" },
+    { id: "pipeline", label: "Anim: Pipeline Pulse" },
+    { id: "brands", label: "Anim: Brand Halo" },
+    { id: "power", label: "Anim: Park-Retailed Power" },
+  ];
+
+  function buildFilterRailHtml(app, title) {
     const regCounts = { All: app.bundle.parks.length, North: 0, Central: 0, South: 0 };
     const pwrCounts = { All: app.bundle.parks.length, EVN: 0, "Park-retailed": 0, Unknown: 0 };
+    const ownCounts = {};
     for (const p of app.bundle.parks) {
       if (regCounts[p.reg] !== undefined) regCounts[p.reg]++;
       if (pwrCounts[p.pwr] !== undefined) pwrCounts[p.pwr]++;
+      if (p.own && p.own !== "Unclassified") ownCounts[p.own] = (ownCounts[p.own] || 0) + 1;
     }
+    const topOwners = Object.entries(ownCounts).sort((a, b) => b[1] - a[1]).slice(0, 12);
+
+    return `
+      <aside class="rail-left">
+        <div style="display:flex;justify-content:space-between;align-items:center;">
+          <strong style="font-size:13px;">${title}</strong>
+          <button class="btn-sm" id="cs-reset">Reset</button>
+        </div>
+        <div class="filter-group">
+          <div class="sec-label">Search Park / Province / Brand</div>
+          <input class="input-text" id="cs-q" value="${esc(app.filters.q)}" placeholder="e.g. VSIP, Bac Ninh, Nike..." />
+        </div>
+        <div class="filter-group">
+          <div class="sec-label">Region</div>
+          ${["All", "North", "Central", "South"].map((r) => `
+            <div class="facet-row ${app.filters.region === r ? "active" : ""}" data-reg="${r}">
+              <span>${r}</span><span class="facet-count">${regCounts[r]}</span>
+            </div>`).join("")}
+        </div>
+        <div class="filter-group">
+          <div class="sec-label">Power Seller</div>
+          ${["All", "EVN", "Park-retailed", "Unknown"].map((pw) => `
+            <div class="facet-row ${app.filters.power === pw ? "active" : ""}" data-pwr="${pw}">
+              <span>${pw}</span><span class="facet-count">${pwrCounts[pw]}</span>
+            </div>`).join("")}
+        </div>
+        <div class="filter-group">
+          <div class="sec-label">Developer / Owner Group</div>
+          <select class="select-box" id="cs-owner">
+            <option value="All">All Owner Groups</option>
+            ${topOwners.map(([o, n]) => `<option value="${esc(o)}" ${app.filters.owner === o ? "selected" : ""}>${esc(o)} (${n})</option>`).join("")}
+          </select>
+        </div>
+        <div class="filter-group">
+          <div class="sec-label">Min Area: <span>${app.filters.minHa} ha</span></div>
+          <input type="range" id="cs-ha" min="0" max="800" step="50" value="${app.filters.minHa}" style="width:100%;" />
+          <div class="sec-label" style="margin-top:8px;">Min Occupancy: <span>${app.filters.minOcc}%</span></div>
+          <input type="range" id="cs-occ" min="0" max="90" step="10" value="${app.filters.minOcc}" style="width:100%;" />
+        </div>
+        <div>
+          <div class="sec-label">Spatial Query (CoStar / LoopNet)</div>
+          <button class="btn-sm ${app.radiusFilter ? "active" : ""}" id="cs-radius" style="width:100%;">
+            ${app.radiusFilter ? `Radius: ${app.radiusFilter.km} km (Clear)` : "◎ Draw Radius on Map"}
+          </button>
+        </div>
+      </aside>
+    `;
+  }
+
+  function bindFilterRail(ws, app) {
+    const qEl = ws.querySelector("#cs-q");
+    if (qEl) qEl.oninput = (e) => { app.filters.q = e.target.value; app.refreshCurrentMode(true); };
+    ws.querySelectorAll("[data-reg]").forEach((el) => { el.onclick = () => { app.filters.region = el.dataset.reg; app.refreshCurrentMode(true); }; });
+    ws.querySelectorAll("[data-pwr]").forEach((el) => { el.onclick = () => { app.filters.power = el.dataset.pwr; app.refreshCurrentMode(true); }; });
+    const ownEl = ws.querySelector("#cs-owner");
+    if (ownEl) ownEl.onchange = (e) => { app.filters.owner = e.target.value; app.refreshCurrentMode(true); };
+    const haEl = ws.querySelector("#cs-ha");
+    if (haEl) haEl.oninput = (e) => { app.filters.minHa = Number(e.target.value); app.refreshCurrentMode(true); };
+    const occEl = ws.querySelector("#cs-occ");
+    if (occEl) occEl.oninput = (e) => { app.filters.minOcc = Number(e.target.value); app.refreshCurrentMode(true); };
+    const rstEl = ws.querySelector("#cs-reset");
+    if (rstEl) rstEl.onclick = () => app.resetFilters();
+    const radEl = ws.querySelector("#cs-radius");
+    if (radEl) radEl.onclick = () => {
+      if (app.radiusFilter) { app.radiusFilter = null; app.refreshCurrentMode(true); }
+      else if (app.map) app.map.setState({ drawMode: true });
+    };
+  }
+
+  /* ── 1. CoStar (CRE Site Selection + Diverse Filters + Dark Mode + Sub-Province Zoom) ── */
+  function renderCoStar(app) {
+    const ws = app.workspace;
+    ws.classList.toggle("dark-mode", app.darkMode);
+    const filtered = app.getFilteredParks();
 
     ws.innerHTML = `
+      <div class="mode-subbar">
+        <div class="chip-row">
+          ${QUICK_CATS.map((c) => `<button class="chip ${app.airbnbCat === c.id ? "active" : ""}" data-cat="${c.id}">${c.label}</button>`).join("")}
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;">
+          <select class="select-box" id="cs-anim" style="width:175px;padding:5px 8px;font-size:12px;">
+            ${ANIM_OPTS.map((a) => `<option value="${a.id}" ${app.animation === a.id ? "selected" : ""}>${a.label}</option>`).join("")}
+          </select>
+        </div>
+      </div>
       <div class="shell-grid">
-        <aside class="rail-left">
-          <div style="display:flex;justify-content:space-between;align-items:center;">
-            <strong style="font-size:13px;">CoStar Filter Rail</strong>
-            <button class="btn-sm" id="cs-reset">Reset</button>
-          </div>
-          <div class="filter-group">
-            <div class="sec-label">Search Park / Province / Brand</div>
-            <input class="input-text" id="cs-q" value="${esc(app.filters.q)}" placeholder="e.g. VSIP, Bac Ninh, Nike..." />
-          </div>
-          <div class="filter-group">
-            <div class="sec-label">Region</div>
-            ${["All", "North", "Central", "South"].map((r) => `
-              <div class="facet-row ${app.filters.region === r ? "active" : ""}" data-reg="${r}">
-                <span>${r}</span><span class="facet-count">${regCounts[r]}</span>
-              </div>`).join("")}
-          </div>
-          <div class="filter-group">
-            <div class="sec-label">Power Seller</div>
-            ${["All", "EVN", "Park-retailed", "Unknown"].map((pw) => `
-              <div class="facet-row ${app.filters.power === pw ? "active" : ""}" data-pwr="${pw}">
-                <span>${pw}</span><span class="facet-count">${pwrCounts[pw]}</span>
-              </div>`).join("")}
-          </div>
-          <div class="filter-group">
-            <div class="sec-label">Minimum Area: <span id="cs-ha-val">${app.filters.minHa} ha</span></div>
-            <input type="range" id="cs-ha" min="0" max="800" step="50" value="${app.filters.minHa}" style="width:100%;" />
-          </div>
-          <div class="filter-group">
-            <label style="display:flex;align-items:center;gap:7px;font-size:12px;cursor:pointer;">
-              <input type="checkbox" id="cs-branded" ${app.filters.brandedOnly ? "checked" : ""} />
-              Has global brands (Nike, adidas…)
-            </label>
-          </div>
-          <div>
-            <div class="sec-label">Spatial Query (CoStar / LoopNet)</div>
-            <button class="btn-sm ${app.radiusFilter ? "active" : ""}" id="cs-radius" style="width:100%;">
-              ${app.radiusFilter ? `Radius: ${app.radiusFilter.km} km (Clear)` : "◎ Draw Radius on Map"}
-            </button>
-          </div>
-        </aside>
+        ${buildFilterRailHtml(app, "CoStar Filter Rail")}
 
         <div class="map-stage" id="map-stage"></div>
 
@@ -122,40 +183,34 @@
           </div>
           <div class="list-scroll" id="cs-list">
             ${filtered.slice(0, 80).map((p) => parkCardHtml(p, { selectedId: app.selectedParkId, compareIds: app.compareIds, allowCompare: true })).join("")}
-            ${filtered.length > 80 ? `<div style="text-align:center;font-size:11.5px;color:var(--muted);padding:8px;">Showing top 80 of ${filtered.length} — filter or draw radius to narrow</div>` : ""}
+            ${filtered.length > 80 ? `<div style="text-align:center;font-size:11.5px;color:var(--muted);padding:8px;">Showing top 80 of ${filtered.length} — filter or zoom in to narrow</div>` : ""}
           </div>
         </aside>
       </div>
     `;
 
     app.mountMap(document.getElementById("map-stage"), {
-      dark: false,
+      dark: app.darkMode,
       choropleth: true,
       choroplethMetric: "parks",
       encoding: "bubbles",
+      animation: app.animation,
       enableRadiusDraw: true,
       enableBloom: true,
       legend: {
         title: "Parks per Province (34 units)",
-        gradient: "linear-gradient(90deg,#e8f5f3,#41ae9e,#114444)",
+        gradient: app.darkMode ? "linear-gradient(90deg,#102438,#14948a,#ccfbf1)" : "linear-gradient(90deg,#e8f5f3,#41ae9e,#114444)",
         min: "0",
         mid: "Mid",
         max: "High",
-        note: "Click bubble to bloom stacked centroids; ◎ to draw radius",
+        note: "Zoom in or click 🔍 Hub buttons for sub-province detail",
       },
     }, filtered);
 
-    ws.querySelector("#cs-q").oninput = (e) => { app.filters.q = e.target.value; app.refreshCurrentMode(); };
-    ws.querySelectorAll("[data-reg]").forEach((el) => { el.onclick = () => { app.filters.region = el.dataset.reg; app.refreshCurrentMode(); }; });
-    ws.querySelectorAll("[data-pwr]").forEach((el) => { el.onclick = () => { app.filters.power = el.dataset.pwr; app.refreshCurrentMode(); }; });
-    ws.querySelector("#cs-ha").oninput = (e) => { app.filters.minHa = Number(e.target.value); app.refreshCurrentMode(); };
-    ws.querySelector("#cs-branded").onchange = (e) => { app.filters.brandedOnly = e.target.checked; app.refreshCurrentMode(); };
-    ws.querySelector("#cs-vp").onclick = () => { app.viewportOnly = !app.viewportOnly; app.refreshCurrentMode(); };
-    ws.querySelector("#cs-reset").onclick = () => app.resetFilters();
-    ws.querySelector("#cs-radius").onclick = () => {
-      if (app.radiusFilter) { app.radiusFilter = null; app.refreshCurrentMode(); }
-      else if (app.map) app.map.setState({ drawMode: true });
-    };
+    ws.querySelectorAll("[data-cat]").forEach((b) => { b.onclick = () => { app.airbnbCat = b.dataset.cat; app.refreshCurrentMode(true); }; });
+    ws.querySelector("#cs-anim").onchange = (e) => { app.animation = e.target.value; app.refreshCurrentMode(true); };
+    ws.querySelector("#cs-vp").onclick = () => { app.viewportOnly = !app.viewportOnly; app.refreshCurrentMode(true); };
+    bindFilterRail(ws, app);
     bindCardList(ws.querySelector("#cs-list"), app);
   }
 
@@ -543,11 +598,11 @@
     });
   }
 
-  /* ── 6. Fusion Lab (Mix & Match Mechanics Live) ── */
+  /* ── 6. Fusion Lab (CoStar 3-Pane Chassis + Diverse Filters + Dark Mode + Toggleable Animations) ── */
   function renderFusion(app) {
     const ws = app.workspace;
     const f = app.fusion;
-    ws.classList.toggle("dark-mode", f.dark);
+    ws.classList.toggle("dark-mode", app.darkMode);
     const visible = app.getFilteredParks();
 
     const byProv = {};
@@ -559,33 +614,48 @@
       <div class="fusion-bar">
         <div class="fusion-group">
           <label>Encoding</label>
-          <select class="select-box" id="fu-enc" style="width:155px;">
+          <select class="select-box" id="fu-enc" style="width:148px;padding:5px 8px;">
             <option value="bubbles" ${f.encoding === "bubbles" ? "selected" : ""}>CoStar Bubbles</option>
             <option value="pills" ${f.encoding === "pills" ? "selected" : ""}>Airbnb 2-Tier Pills</option>
             <option value="hexes" ${f.encoding === "hexes" ? "selected" : ""}>Felt / H3 Hexbins</option>
-            <option value="bloom" ${f.encoding === "bloom" ? "selected" : ""}>Sunflower Stack Bloom</option>
+            <option value="bloom" ${f.encoding === "bloom" ? "selected" : ""}>Sunflower Bloom</option>
           </select>
         </div>
         <div class="fusion-group">
-          <label>Surface</label>
-          <select class="select-box" id="fu-surf" style="width:165px;">
-            <option value="list" ${f.surface === "list" ? "selected" : ""}>CoStar Synced Rail</option>
+          <label>Layout</label>
+          <select class="select-box" id="fu-surf" style="width:155px;padding:5px 8px;">
+            <option value="costar3" ${f.surface === "costar3" ? "selected" : ""}>CoStar 3-Pane</option>
             <option value="feed" ${f.surface === "feed" ? "selected" : ""}>Airbnb 2-Col Feed</option>
             <option value="carto" ${f.surface === "carto" ? "selected" : ""}>Felt + CARTO Dock</option>
+          </select>
+        </div>
+        <div class="fusion-group">
+          <label>Animation</label>
+          <select class="select-box" id="fu-anim" style="width:168px;padding:5px 8px;">
+            ${ANIM_OPTS.map((a) => `<option value="${a.id}" ${app.animation === a.id ? "selected" : ""}>${a.label}</option>`).join("")}
           </select>
         </div>
         <div class="chip-row">
           <button class="chip ${f.choropleth ? "active" : ""}" data-ftog="choropleth">Province Fill</button>
           <button class="chip ${f.corridors ? "active" : ""}" data-ftog="corridors">Gateway Arcs</button>
-          <button class="chip ${app.viewportOnly ? "active" : ""}" id="fu-vp">Viewport "In View"</button>
-          <button class="chip ${f.radiusDraw ? "active" : ""}" data-ftog="radiusDraw">Radius Tool</button>
+          <button class="chip ${app.viewportOnly ? "active" : ""}" id="fu-vp">In View</button>
           <button class="chip ${f.swipe ? "active" : ""}" data-ftog="swipe">Swipe Compare</button>
-          <button class="chip ${f.dark ? "active" : ""}" data-ftog="dark">Dark Theme</button>
         </div>
-        <button class="btn-primary" id="fu-export" style="margin-left:auto;">Copy Fusion Recipe</button>
+        <button class="btn-primary" id="fu-export" style="margin-left:auto;">Copy Recipe</button>
+      </div>
+
+      <div class="mode-subbar">
+        <div class="chip-row">
+          ${QUICK_CATS.map((c) => `<button class="chip ${app.airbnbCat === c.id ? "active" : ""}" data-cat="${c.id}">${c.label}</button>`).join("")}
+        </div>
+        <div style="font-size:11.5px;color:var(--muted);font-family:var(--mono);">
+          ${visible.length} matching · Zoom ≥ 4.5× or click 🔍 Hub for sub-province view
+        </div>
       </div>
 
       <div class="shell-grid">
+        ${f.surface === "costar3" ? buildFilterRailHtml(app, "Fused Filter Rail") : ""}
+
         ${f.surface === "feed" ? `
           <section class="feed-left">
             <div class="list-header">
@@ -599,11 +669,11 @@
 
         <div class="map-stage" id="map-stage"></div>
 
-        ${f.surface === "list" ? `
+        ${f.surface === "costar3" ? `
           <aside class="rail-right">
             <div class="list-header">
               <strong>${visible.length} parks</strong>
-              <input class="input-text" id="fu-q" style="width:140px;padding:4px 7px;" value="${esc(app.filters.q)}" placeholder="Filter…" />
+              <button class="btn-sm ${app.viewportOnly ? "active" : ""}" id="fu-vp2">In View</button>
             </div>
             <div class="list-scroll" id="fu-list">
               ${visible.slice(0, 60).map((p) => parkCardHtml(p, { selectedId: app.selectedParkId, compareIds: app.compareIds, allowCompare: true })).join("")}
@@ -619,7 +689,7 @@
             <div class="kpi-tile"><div class="kpi-val">${visible.filter((p) => p.bc > 0).length}</div><div class="kpi-lbl">Branded</div></div>
           </div>
           <div style="font-size:12px;color:var(--muted);">
-            <strong>Live Fusion Combo:</strong> ${f.encoding} + ${f.choropleth ? "province choropleth + " : ""}${f.corridors ? "gateway arcs + " : ""}${f.swipe ? "swipe compare + " : ""}CARTO viewport dock.
+            <strong>Live Fusion Combo:</strong> ${f.encoding} + anim:${app.animation} + CARTO viewport dock.
           </div>
           <div>
             <div class="sec-label">Top Provinces</div>
@@ -634,37 +704,43 @@
     `;
 
     app.mountMap(document.getElementById("map-stage"), {
-      dark: f.dark,
+      dark: app.darkMode,
       choropleth: f.choropleth,
       choroplethMetric: "parks",
       encoding: f.encoding,
       corridors: f.corridors,
+      animation: app.animation,
       showHalos: f.corridors,
       enableBloom: true,
-      enableRadiusDraw: f.radiusDraw,
+      enableRadiusDraw: true,
       swipeCompare: f.swipe,
       legend: {
-        title: `Fusion: ${f.encoding} + ${f.surface}`,
-        gradient: f.dark ? "linear-gradient(90deg,#102438,#14948a,#ccfbf1)" : "linear-gradient(90deg,#e8f5f3,#41ae9e,#114444)",
+        title: `Fusion: ${f.encoding} · anim: ${app.animation}`,
+        gradient: app.darkMode ? "linear-gradient(90deg,#102438,#14948a,#ccfbf1)" : "linear-gradient(90deg,#e8f5f3,#41ae9e,#114444)",
         min: "Low",
         mid: "Mid",
         max: "High",
-        note: "Mix any encoding, surface, and overlay live",
+        note: "◆ Green diamond = Exact GPS · Dashed ring = PC spread",
       },
     }, visible);
 
-    ws.querySelector("#fu-enc").onchange = (e) => { f.encoding = e.target.value; app.refreshCurrentMode(); };
-    ws.querySelector("#fu-surf").onchange = (e) => { f.surface = e.target.value; app.refreshCurrentMode(); };
+    ws.querySelector("#fu-enc").onchange = (e) => { f.encoding = e.target.value; app.refreshCurrentMode(true); };
+    ws.querySelector("#fu-surf").onchange = (e) => { f.surface = e.target.value; app.refreshCurrentMode(true); };
+    ws.querySelector("#fu-anim").onchange = (e) => { app.animation = e.target.value; app.refreshCurrentMode(true); };
     ws.querySelectorAll("[data-ftog]").forEach((b) => {
-      b.onclick = () => { f[b.dataset.ftog] = !f[b.dataset.ftog]; app.refreshCurrentMode(); };
+      b.onclick = () => { f[b.dataset.ftog] = !f[b.dataset.ftog]; app.refreshCurrentMode(true); };
     });
-    ws.querySelector("#fu-vp").onclick = () => { app.viewportOnly = !app.viewportOnly; app.refreshCurrentMode(); };
-    const fq = ws.querySelector("#fu-q");
-    if (fq) fq.oninput = (e) => { app.filters.q = e.target.value; app.refreshCurrentMode(); };
+    ws.querySelectorAll("[data-cat]").forEach((b) => {
+      b.onclick = () => { app.airbnbCat = b.dataset.cat; app.refreshCurrentMode(true); };
+    });
+    ws.querySelector("#fu-vp").onclick = () => { app.viewportOnly = !app.viewportOnly; app.refreshCurrentMode(true); };
+    const vp2 = ws.querySelector("#fu-vp2");
+    if (vp2) vp2.onclick = () => { app.viewportOnly = !app.viewportOnly; app.refreshCurrentMode(true); };
     ws.querySelectorAll("[data-fprov]").forEach((el) => {
-      el.onclick = () => { app.selectedProv = app.selectedProv === el.dataset.fprov ? null : el.dataset.fprov; app.refreshCurrentMode(); };
+      el.onclick = () => { app.selectedProv = app.selectedProv === el.dataset.fprov ? null : el.dataset.fprov; app.refreshCurrentMode(true); };
     });
     ws.querySelector("#fu-export").onclick = () => app.openFusionRecipeModal();
+    bindFilterRail(ws, app);
     const fl = ws.querySelector("#fu-list");
     if (fl) bindCardList(fl, app);
   }

@@ -737,12 +737,16 @@ body {
 .fusion-bar {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 9px 14px;
+  gap: 10px;
+  padding: 8px 14px;
   background: #fffbeb;
   border-bottom: 1px solid #fde68a;
   flex-wrap: wrap;
   flex-shrink: 0;
+}
+.dark-mode .fusion-bar {
+  background: #132036;
+  border-color: var(--dark-border);
 }
 .fusion-group {
   display: flex;
@@ -753,9 +757,79 @@ body {
 .fusion-group label {
   font-weight: 600;
   color: #92400e;
-  font-size: 11px;
+  font-size: 10.5px;
   text-transform: uppercase;
 }
+.dark-mode .fusion-group label {
+  color: #fbbf24;
+}
+
+/* Dark mode polish for CoStar rail, cards, and facets */
+.dark-mode .facet-row:hover { background: var(--dark-surface-2); }
+.dark-mode .facet-row.active { background: rgba(20, 184, 166, 0.22); color: #5eead4; }
+.dark-mode .facet-count { color: var(--dark-muted); }
+.dark-mode .btn-sm {
+  background: var(--dark-surface-2);
+  border-color: var(--dark-border);
+  color: var(--dark-text);
+}
+.dark-mode .btn-sm:hover { border-color: #14b8a6; color: #5eead4; }
+.dark-mode .btn-sm.active { background: #0f766e; border-color: #14b8a6; color: #fff; }
+.dark-mode .detail-drawer {
+  background: var(--dark-surface);
+  border-color: var(--dark-border);
+  color: var(--dark-text);
+}
+
+/* Zoom Band HUD & Sub-Province Quick Jumps */
+.zoom-hud {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+}
+.zoom-band-pill {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.88);
+  color: #f8fafc;
+  font-family: var(--mono);
+  font-size: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
+}
+.zoom-band-pill.band-sub {
+  background: rgba(15, 118, 110, 0.94);
+  border-color: #5eead4;
+}
+.zoom-jumps {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+.zoom-jump-btn {
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.92);
+  color: #0f172a;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12);
+}
+.zoom-jump-btn:hover { border-color: var(--accent); color: var(--accent); }
+.dark-mode .zoom-jump-btn {
+  background: rgba(17, 27, 46, 0.92);
+  border-color: var(--dark-border);
+  color: var(--dark-text);
+}
+.dark-mode .zoom-jump-btn:hover { border-color: #14b8a6; color: #5eead4; }
 
 /* Compare Tray & Detail Drawer */
 .compare-tray {

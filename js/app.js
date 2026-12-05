@@ -5,6 +5,9 @@
     bundle: null,
     map: null,
     mode: "costar",
+    darkMode: false,
+    animation: "off",
+    savedCam: null,
     workspace: document.getElementById("workspace"),
     selectedParkId: null,
     selectedProv: null,
@@ -20,15 +23,14 @@
     atlasLayers: { corridors: true, halos: true, choropleth: true },
     feltEnc: "hexes",
     swipeOn: false,
-    filters: { q: "", region: "All", power: "All", minHa: 0, brandedOnly: false, areaBin: null },
+    filters: { q: "", region: "All", power: "All", owner: "All", minHa: 0, minOcc: 0, brandedOnly: false, areaBin: null },
     fusion: {
-      encoding: "hexes",
-      surface: "list",
+      encoding: "bubbles",
+      surface: "costar3",
       choropleth: true,
-      corridors: true,
+      corridors: false,
       radiusDraw: true,
       swipe: false,
-      dark: false,
     },
 
     async init() {
@@ -48,9 +50,8 @@
       this._readHash();
       this.setMode(this.mode);
       window.addEventListener("hashchange", () => {
-        const prev = this.mode;
         this._readHash();
-        if (this.mode !== prev) this.setMode(this.mode);
+        this.refreshCurrentMode(false);
       });
     },
 
@@ -58,6 +59,14 @@
       document.querySelectorAll(".mode-tab").forEach((btn) => {
         btn.onclick = () => this.setMode(btn.dataset.mode);
       });
+      const themeBtn = document.getElementById("btn-theme");
+      if (themeBtn) {
+        themeBtn.onclick = () => {
+          this.darkMode = !this.darkMode;
+          this._syncThemeBtn();
+          this.refreshCurrentMode(true);
+        };
+      }
       document.getElementById("btn-diagnostic").onclick = () => this.openDiagnosticModal();
       document.getElementById("btn-sources").onclick = () => this.openBlueprintsModal();
       document.getElementById("modal-close").onclick = () => this.closeModal();
@@ -72,24 +81,47 @@
       });
     },
 
+    _syncThemeBtn() {
+      const b = document.getElementById("btn-theme");
+      if (b) b.textContent = this.darkMode ? "☀ Light" : "🌙 Dark";
+    },
+
     _readHash() {
       const h = new URLSearchParams(location.hash.replace(/^#/, ""));
       if (h.get("mode") && window.VIDA_MODES[h.get("mode")]) this.mode = h.get("mode");
+      if (h.get("theme") === "dark") this.darkMode = true;
+      if (h.get("theme") === "light") this.darkMode = false;
+      if (h.get("z")) {
+        this.savedCam = {
+          lat: Number(h.get("lat") || 10.95),
+          lon: Number(h.get("lon") || 106.78),
+          zoom: Number(h.get("z")),
+        };
+      }
+      this._syncThemeBtn();
     },
 
     setMode(mode) {
       this.mode = mode;
-      location.hash = `mode=${mode}`;
+      const hashParts = [`mode=${mode}`];
+      if (this.darkMode) hashParts.push("theme=dark");
+      location.hash = hashParts.join("&");
       document.querySelectorAll(".mode-tab").forEach((b) => {
         const act = b.dataset.mode === mode;
         b.classList.toggle("active", act);
         b.setAttribute("aria-selected", act ? "true" : "false");
       });
-      this.refreshCurrentMode();
+      this.refreshCurrentMode(false);
     },
 
-    refreshCurrentMode() {
+    refreshCurrentMode(keepCam = false) {
+      document.querySelectorAll(".mode-tab").forEach((b) => {
+        const act = b.dataset.mode === this.mode;
+        b.classList.toggle("active", act);
+        b.setAttribute("aria-selected", act ? "true" : "false");
+      });
       if (this.map) {
+        if (keepCam) this.savedCam = { ...this.map.cam };
         this.map.destroy();
         this.map = null;
       }
@@ -98,12 +130,12 @@
     },
 
     resetFilters() {
-      this.filters = { q: "", region: "All", power: "All", minHa: 0, brandedOnly: false, areaBin: null };
+      this.filters = { q: "", region: "All", power: "All", owner: "All", minHa: 0, minOcc: 0, brandedOnly: false, areaBin: null };
       this.selectedProv = null;
       this.radiusFilter = null;
       this.viewportOnly = false;
       this.airbnbCat = "all";
-      this.refreshCurrentMode();
+      this.refreshCurrentMode(true);
     },
 
     getFilteredParks() {
@@ -111,7 +143,9 @@
       return this.bundle.parks.filter((p) => {
         if (this.filters.region !== "All" && p.reg !== this.filters.region) return false;
         if (this.filters.power !== "All" && p.pwr !== this.filters.power) return false;
+        if (this.filters.owner !== "All" && p.own !== this.filters.owner) return false;
         if (this.filters.minHa > 0 && (p.ha || 0) < this.filters.minHa) return false;
+        if (this.filters.minOcc > 0 && (p.occ == null || p.occ < this.filters.minOcc)) return false;
         if (this.filters.brandedOnly && p.bc <= 0) return false;
         if (this.selectedProv && (this.mode === "felt" || this.mode === "fusion") && p.prov34 !== this.selectedProv) return false;
         if (this.filters.areaBin) {
@@ -125,12 +159,13 @@
           }[this.filters.areaBin];
           if (ha < lo || ha >= hi) return false;
         }
-        if (this.mode === "airbnb") {
+        if (this.airbnbCat !== "all" && (this.mode === "airbnb" || this.mode === "costar" || this.mode === "fusion")) {
           if (this.airbnbCat === "branded" && p.bc <= 0) return false;
           if (this.airbnbCat === "pr" && p.pwr !== "Park-retailed") return false;
           if (this.airbnbCat === "mega" && (p.ha || 0) < 400) return false;
           if (this.airbnbCat === "highocc" && (p.occ == null || p.occ < 80)) return false;
           if (this.airbnbCat === "active" && p.pipe !== "Active" && p.pipe !== "Prospect") return false;
+          if (this.airbnbCat === "exact" && p.prec !== "exact") return false;
         }
         if (q) {
           const hay = `${p.name} ${p.name_vn} ${p.prov} ${p.prov34} ${p.own} ${p.brands}`.toLowerCase();
@@ -172,6 +207,10 @@
           }
         },
       });
+      if (this.savedCam) {
+        this.map.cam = { ...this.savedCam };
+        this.savedCam = null;
+      }
       this.map.setState({
         cfg,
         parks,
@@ -337,13 +376,14 @@
       const md = [
         `## VIDA Industrial Park Map — Chosen Fusion Recipe`,
         `- **Spatial Encoding:** ${f.encoding}`,
-        `- **Discovery Surface:** ${f.surface}`,
+        `- **Desktop Layout / Surface:** ${f.surface}`,
+        `- **Animation Mode:** ${this.animation}`,
         `- **Province Choropleth (34 units):** ${f.choropleth ? "ON" : "OFF"}`,
         `- **Gateway Corridor Arcs:** ${f.corridors ? "ON" : "OFF"}`,
         `- **CARTO Viewport-as-Filter ("In View"):** ${this.viewportOnly ? "ON" : "OFF"}`,
         `- **CoStar Radius Draw Tool:** ${f.radiusDraw ? "ON" : "OFF"}`,
         `- **Felt Swipe Compare Divider:** ${f.swipe ? "ON" : "OFF"}`,
-        `- **Theme:** ${f.dark ? "Dark Telemetry" : "Light Architectural"}`,
+        `- **Theme:** ${this.darkMode ? "Dark Telemetry" : "Light Architectural"}`,
       ].join("\n");
       this.openModal("Your Custom Fusion Recipe", `
         <p>Copy this spec to feed directly into the next production build of the VIDA industrial park map:</p>
