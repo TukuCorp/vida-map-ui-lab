@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VIDA Map UI Lab — 5 Big-Corp Patterns + Live Fusion Workbench</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/studio.css" />
+</head>
+<body>
+  <header class="studio-bar" role="banner">
+    <div class="studio-brand">
+      <div class="brand-mark" aria-hidden="true">VM</div>
+      <div class="brand-text">
+        <div class="brand-title">VIDA Map UI Lab</div>
+        <div class="brand-sub" id="dataset-badge">811 VN Parks · 803 province-centroids → 71 coords</div>
+      </div>
+    </div>
+
+    <nav class="mode-tabs" role="tablist" aria-label="Map UI reference prototypes">
+      <button class="mode-tab active" role="tab" data-mode="costar" aria-selected="true">
+        <span class="tab-num">1</span>
+        <span class="tab-name">CoStar</span>
+        <span class="tab-domain">CRE</span>
+      </button>
+      <button class="mode-tab" role="tab" data-mode="airbnb" aria-selected="false">
+        <span class="tab-num">2</span>
+        <span class="tab-name">Airbnb</span>
+        <span class="tab-domain">Proptech</span>
+      </button>
+      <button class="mode-tab" role="tab" data-mode="electricity" aria-selected="false">
+        <span class="tab-num">3</span>
+        <span class="tab-name">Electricity Maps</span>
+        <span class="tab-domain">Energy</span>
+      </button>
+      <button class="mode-tab" role="tab" data-mode="flexport" aria-selected="false">
+        <span class="tab-num">4</span>
+        <span class="tab-name">Flexport Atlas</span>
+        <span class="tab-domain">Logistics</span>
+      </button>
+      <button class="mode-tab" role="tab" data-mode="felt" aria-selected="false">
+        <span class="tab-num">5</span>
+        <span class="tab-name">Felt + CARTO</span>
+        <span class="tab-domain">GIS</span>
+      </button>
+      <button class="mode-tab mode-tab-fusion" role="tab" data-mode="fusion" aria-selected="false">
+        <span class="tab-num">⚡</span>
+        <span class="tab-name">Fusion Lab</span>
+        <span class="tab-domain">Mix</span>
+      </button>
+    </nav>
+
+    <div class="studio-actions">
+      <button class="btn-ghost" id="btn-diagnostic" title="Why centroid dots fail on this dataset">Why Centroids Fail</button>
+      <button class="btn-outline" id="btn-sources" title="Research scores and cited sources">Blueprints</button>
+    </div>
+  </header>
+
+  <main id="workspace" class="workspace" aria-live="polite">
+    <div class="loading-state">Loading 811 Vietnam industrial parks &amp; 34 province boundaries…</div>
+  </main>
+
+  <!-- Floating Compare Tray (shared across CoStar, Airbnb, Fusion) -->
+  <div id="compare-tray" class="compare-tray hidden" role="region" aria-label="Park comparison tray"></div>
+
+  <!-- Park Detail Drawer -->
+  <aside id="detail-drawer" class="detail-drawer hidden" aria-label="Park details"></aside>
+
+  <!-- Modal for Blueprints/Sources, Diagnostic, Compare Table, or Fusion Spec -->
+  <div id="modal-backdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="modal-title">Title</h2>
+        <button class="icon-btn" id="modal-close" aria-label="Close">✕</button>
+      </div>
+      <div class="modal-body" id="modal-body"></div>
+    </div>
+  </div>
+
+  <script src="js/map-engine.js"></script>
+  <script src="js/modes.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
