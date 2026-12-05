@@ -942,7 +942,9 @@ body {
     gap: 8px;
   }
   .brand-sub { display: none; }
-  .mode-tabs { order: 3; width: 100%; }
+  .tab-domain { display: none; }
+  .mode-tabs { order: 3; width: 100%; flex-wrap: wrap; overflow-x: visible; }
+  .chip-row { flex-wrap: wrap; overflow-x: visible; }
   .shell-grid {
     flex-direction: column;
     overflow: visible;
